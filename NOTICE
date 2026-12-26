@@ -1,0 +1,4 @@
+Litmiq Guard
+Copyright 2026 Litmiq
+
+The file dist/cli.js includes the yaml package (https://github.com/eemeli/yaml), ISC License, Copyright Eemeli Aro.

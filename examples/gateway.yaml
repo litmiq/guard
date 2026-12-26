@@ -1,0 +1,15 @@
+# Shared gateway. Start it with: litmiq-guard gateway --config gateway.yaml
+# Put it behind a reverse proxy with TLS before other machines use it. Clients connect to http://host:8787/<server>/mcp
+version: 1
+gateway:
+  listen: 127.0.0.1:8787
+  clients:                          # each person or agent has a token of 24 characters or more
+    - { name: alice, token_env: GUARD_TOKEN_ALICE }
+    # - { name: bob, token_sha256: "<sha-256 of the token, in hex>" }
+  servers:                          # keys for the real servers stay here and never reach the clients
+    github:
+      url: https://api.githubcopilot.com/mcp/
+      repo: github/github-mcp-server
+      headers_env: { Authorization: GITHUB_MCP_AUTH }     # for example "Bearer github_pat_..."
+servers: { min_grade: C }
+trifecta: { action: block }

@@ -1,0 +1,54 @@
+{
+  "name": "litmiq-guard",
+  "version": "0.1.0",
+  "description": "Open-source MCP runtime firewall. Sits between AI agents and MCP servers and enforces your security policy on every tool call.",
+  "license": "Apache-2.0",
+  "author": "Litmiq (https://litmiq.com)",
+  "homepage": "https://litmiq.com/guard/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/litmiq/guard.git"
+  },
+  "bugs": "https://github.com/litmiq/guard/issues",
+  "type": "module",
+  "bin": {
+    "litmiq-guard": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "examples",
+    "docs",
+    "LICENSE",
+    "README.md",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-firewall",
+    "mcp-proxy",
+    "mcp-gateway",
+    "ai-agents",
+    "security",
+    "prompt-injection",
+    "lethal-trifecta",
+    "dlp"
+  ],
+  "scripts": {
+    "bundle": "tsc --noEmit && node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node build.mjs && node --test --test-concurrency=4 test/*.test.ts",
+    "bench": "node build.mjs && node test/bench.ts"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "yaml": "^2.9.1",
+    "zod": "^4.0.0"
+  }
+}

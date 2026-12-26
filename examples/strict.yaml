@@ -1,0 +1,9 @@
+# A strict policy for sensitive work: known servers only, no calls to unknown hosts, no trifecta.
+version: 1
+servers: { min_grade: B, unknown: block, allow: ["cmd:my-internal-server.js"] }
+tools: { deny: ["delete_*", "drop_*"], approve: ["create_*", "send_*"], pin: block }
+secrets: { inputs: block, outputs: redact, entropy: enforce }
+egress: { allow: ["api.github.com", "*.example.com"], private_networks: block }
+trifecta: { action: block, trigger: used, window_minutes: 240 }
+rate_limits: { calls_per_minute: 60, tools: { "send_*": 5 } }
+injection: { action: block }

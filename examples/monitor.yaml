@@ -1,0 +1,4 @@
+# Start here in a team: nothing is changed or blocked, and the log shows what would have been.
+version: 1
+mode: monitor
+servers: { min_grade: C }

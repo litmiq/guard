@@ -1,0 +1,64 @@
+# Litmiq Guard policy. Every setting is optional: what you leave out keeps the default shown here.
+# Check a change with: litmiq-guard check
+version: 1
+
+# enforce: apply the rules. monitor: change nothing, and log what would have been blocked.
+mode: enforce
+
+# What to do when Guard itself hits an error: closed blocks the message, open lets it through.
+fail: closed
+
+servers:
+  # min_grade: C            # block servers with a lower Litmiq grade (A+, A, B, C, D, F)
+  below_grade: block        # block | log
+  unknown: log              # servers without a grade, such as your own: block | log | allow
+  allow: []                 # if set, only these: npm or PyPI package, owner/repo, host or name. * is a wildcard
+  deny: []
+
+tools:
+  allow: []                 # if set, only these. "tool" or "server:tool"
+  deny: []                  # for example "delete_*" or "github:merge_pull_request"
+  approve: []               # ask a person before each call
+  pin: log                  # a tool description changed since first use: off | log | block
+
+secrets:
+  inputs: block             # secrets in tool arguments: off | log | redact | block
+  outputs: redact           # secrets in tool results: off | log | redact | block
+  entropy: log              # random-looking text in no known format: off | log | enforce
+  allow: []                 # regular expressions that are never treated as secrets
+  custom: []                # - { name: acme_token, pattern: "acme_[a-z0-9]{32}" }
+
+egress:
+  allow: []                 # if set, URLs in arguments may only point here. "*.example.com" covers subdomains
+  deny: []
+  private_networks: log     # localhost and internal addresses: allow | log | block
+  action: block             # block | approve | log
+
+trifecta:
+  action: approve           # off | log | approve | block
+  trigger: used             # used: both reads already happened. available: the tools are merely present
+  scope: machine            # machine: across all servers behind Guard. server: each server alone
+  window_minutes: 60
+  trusted_hosts: []         # calls that only go to these hosts are exempt
+  labels:                   # your labels replace Guard's guesses. See: litmiq-guard inspect
+    private: []
+    untrusted: []
+    outbound: []
+    none: []
+
+rate_limits:
+  calls_per_minute: 0       # 0 means no limit
+  tools: {}                 # "send_*": 5
+
+injection:
+  action: flag              # heuristic. off | log | flag | strip | block
+
+approval:
+  method: elicit            # elicit: the MCP client asks its user. command: run your own. none
+  command: []               # gets JSON on stdin; exit code 0 approves
+  timeout_seconds: 120
+
+log:
+  # path: ~/.litmiq-guard/decisions.jsonl
+  allowed: true             # also log allowed calls
+  max_mb: 20
