@@ -14,6 +14,7 @@ servers:
   unknown: log              # servers without a grade, such as your own: block | log | allow
   allow: []                 # if set, only these: npm or PyPI package, owner/repo, host or name. * is a wildcard
   deny: []
+  policy_api: false         # also ask the Litmiq policy API (Business plan, key in LITMIQ_API_KEY)
 
 tools:
   allow: []                 # if set, only these. "tool" or "server:tool"

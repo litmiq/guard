@@ -125,7 +125,9 @@ Guard and every policy in it are free and open source, with no account. The opti
 litmiq-guard enroll <token>      # from app.litmiq.com/guard
 ```
 
-A linked Guard follows the workspace policy instead of the local file, and sends blocked and flagged decisions plus a count of allowed calls. It never sends arguments or results. Delete `~/.litmiq-guard/credentials.json` to unlink. If the workspace cannot be reached, the last policy keeps working.
+A linked Guard follows the workspace policy instead of the local file, and sends blocked and flagged decisions plus a count of allowed calls. It never sends arguments or results. Delete `~/.litmiq-guard/credentials.json` to unlink. If the workspace cannot be reached, the last policy keeps working. A workspace policy can never set the approval command or the log file, so it cannot run a program on your machine. The link is not tamper-proof: someone who controls the machine can remove Guard.
+
+Companies that already use the [Litmiq policy API](https://app.litmiq.com/docs/policy) can set `servers: { policy_api: true }` and the variable `LITMIQ_API_KEY`. Guard then asks it before a server starts.
 
 ## Development
 

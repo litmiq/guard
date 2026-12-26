@@ -20,7 +20,7 @@ export async function enroll(dir: string, token: string, name?: string): Promise
 }
 export class Control {
   policy: Policy | null = null; version = 0; blocked = ""; reached = false;
-  private key: string; private dir: string; private file: string; private queue: Decision[] = []; private allowed = 0; private dropped = 0; private timer?: NodeJS.Timeout; private poll?: NodeJS.Timeout; private busy = false;
+  private key: string; private dir: string; private file: string; private queue: Decision[] = []; private allowed = 0; private counted = Date.now(); private dropped = 0; private timer?: NodeJS.Timeout; private poll?: NodeJS.Timeout; private busy = false;
   constructor(dir: string, key: string) { this.dir = dir; this.key = key; this.file = join(dir, "managed-policy.json"); }
   static open(dir: string): Control | null {
     let key = process.env.LITMIQ_GUARD_KEY ?? "";
@@ -32,7 +32,7 @@ export class Control {
     try { const c = JSON.parse(readFileSync(this.file, "utf8")); this.policy = normalize(c.policy); this.version = c.version; } catch {}
     await this.pull();
     this.poll = setInterval(() => void this.pull(), 10 * 60000); this.poll.unref();
-    this.timer = setInterval(() => void this.flush(), 5000); this.timer.unref();
+    this.timer = setInterval(() => { if (this.queue.length || Date.now() - this.counted > 5 * 60000) void this.flush(); }, 5000); this.timer.unref();
   }
   /* A policy this version cannot read keeps the last good one. With none, Runtime.check applies the local fail setting. */
   async pull(): Promise<void> {
@@ -46,7 +46,7 @@ export class Control {
   }
   sink = (d: Decision): void => { if (d.action === "allow") { this.allowed++; return; } if (this.queue.length >= 1000) { this.queue.shift(); this.dropped++; } this.queue.push(d); if (this.queue.length >= 50 || (d.action === "block" && d.severity === "high")) void this.flush(); };
   async flush(ms = 5000): Promise<void> {
-    if (this.busy || (!this.queue.length && !this.allowed)) return; this.busy = true;
+    if (this.busy || (!this.queue.length && !this.allowed)) return; this.busy = true; this.counted = Date.now();
     const events = this.queue.splice(0, 100), allowed = this.allowed, dropped = this.dropped; this.allowed = 0; this.dropped = 0;
     try {
       const r = await call("/events", this.key, { version: VERSION, allowed, dropped, events }, ms);

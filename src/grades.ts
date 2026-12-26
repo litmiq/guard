@@ -2,7 +2,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { anyGlob } from "./json.ts";
-import { below, type Policy } from "./policy.ts";
+import { below, type Policy } from "./schema.ts";
 
 export interface Identity { name: string; ids: string[]; repo?: string; pkg?: { kind: "npm" | "pypi"; name: string } }
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
@@ -58,4 +58,15 @@ export function judge(p: Policy, id: Identity, g: GradeResult): ServerVerdict {
   if (g.state === "graded") return s.min_grade && below(g.grade!, s.min_grade) ? no("servers.min_grade", (g.repo ?? id.name) + " has grade " + g.grade + ", below the minimum of " + s.min_grade + ".", s.below_grade === "block") : { ok: true, rule: "none", reason: "", log: false };
   if (g.state === "unavailable") return s.min_grade || s.unknown === "block" ? no("servers.grade_unavailable", "The grade of " + id.name + " could not be checked.", p.fail === "closed") : { ok: true, rule: "servers.grade_unavailable", reason: "The grade of " + id.name + " could not be checked.", log: true };
   return s.unknown === "allow" ? { ok: true, rule: "none", reason: "", log: false } : no("servers.unknown", id.name + " has no Litmiq grade.", s.unknown === "block");
+}
+
+/* Optional: ask the Litmiq policy API, which applies the rules a company set once for every gateway. Needs LITMIQ_API_KEY. */
+export async function askPolicyApi(p: Policy, id: Identity, repo?: string): Promise<ServerVerdict | null> {
+  const key = process.env.LITMIQ_API_KEY, hard = p.mode === "enforce", body = repo ? { server: repo } : id.pkg ? { package: id.pkg.kind + ":" + id.pkg.name } : null; if (!body) return null;
+  try {
+    if (!key) throw new Error("LITMIQ_API_KEY is not set");
+    const r = await fetch(process.env.LITMIQ_POLICY_API ?? "https://app.litmiq.com/api/v1/policy/check", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", "User-Agent": "litmiq-guard" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000), redirect: "error" }), d: any = await r.json().catch(() => null);
+    if (r.status !== 200 || !["allow", "warn", "block"].includes(d?.decision)) throw new Error("http " + r.status);
+    const why = (d.reasons ?? []).map((x: any) => typeof x === "string" ? x : x?.message).filter(Boolean).join(" ").slice(0, 300); return { ok: d.decision !== "block" || !hard, rule: "servers.policy_api", reason: "Policy API: " + d.decision + ". " + why, log: d.decision !== "allow" };
+  } catch (e) { return { ok: p.fail === "open" || !hard, rule: "servers.policy_api", reason: "The policy API gave no answer (" + String((e as Error).message).slice(0, 80) + ").", log: true }; }
 }

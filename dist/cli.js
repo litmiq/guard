@@ -7389,12 +7389,14 @@ import { join } from "node:path";
 // src/policy.ts
 var import_yaml = __toESM(require_dist(), 1);
 import { readFileSync } from "node:fs";
+
+// src/schema.ts
 var GRADES = ["F", "D", "C", "B", "A", "A+"];
 var DEFAULTS = {
   version: 1,
   mode: "enforce",
   fail: "closed",
-  servers: { min_grade: null, below_grade: "block", unknown: "log", allow: [], deny: [], cache_hours: 24 },
+  servers: { min_grade: null, below_grade: "block", unknown: "log", allow: [], deny: [], cache_hours: 24, policy_api: false },
   tools: { allow: [], deny: [], approve: [], pin: "log" },
   secrets: { inputs: "block", outputs: "redact", entropy: "log", allow: [], custom: [] },
   egress: { allow: [], deny: [], private_networks: "log", action: "block" },
@@ -7418,7 +7420,7 @@ var SHAPE = {
   version: (v, at) => v === 1 ? 1 : bad(at, "1"),
   mode: one("enforce", "monitor"),
   fail: one("closed", "open"),
-  servers: { min_grade: (v, at) => v === null ? null : one(...GRADES)(v, at), below_grade: one("block", "log"), unknown: one("block", "log", "allow"), allow: list, deny: list, cache_hours: num(0, 720) },
+  servers: { min_grade: (v, at) => v === null ? null : one(...GRADES)(v, at), below_grade: one("block", "log"), unknown: one("block", "log", "allow"), allow: list, deny: list, cache_hours: num(0, 720), policy_api: bool },
   tools: { allow: list, deny: list, approve: list, pin: one("off", "log", "block") },
   secrets: {
     inputs: MODE3,
@@ -7464,6 +7466,12 @@ function normalize(input) {
   if (p.approval.method === "command" && !p.approval.command.length) throw new PolicyError("approval.command must be set when approval.method is command");
   return p;
 }
+var below = (g, min) => {
+  const i = GRADES.indexOf(g);
+  return i < 0 || i < GRADES.indexOf(min);
+};
+
+// src/policy.ts
 function readYaml(path) {
   let text2;
   try {
@@ -7478,10 +7486,6 @@ function readYaml(path) {
   }
 }
 var loadPolicy = (path) => normalize(readYaml(path));
-var below = (g, min) => {
-  const i = GRADES.indexOf(g);
-  return i < 0 || i < GRADES.indexOf(min);
-};
 
 // src/control.ts
 var VERSION = true ? "0.1.0" : "dev";
@@ -7513,6 +7517,7 @@ var Control = class _Control {
   file;
   queue = [];
   allowed = 0;
+  counted = Date.now();
   dropped = 0;
   timer;
   poll;
@@ -7538,7 +7543,9 @@ var Control = class _Control {
     await this.pull();
     this.poll = setInterval(() => void this.pull(), 10 * 6e4);
     this.poll.unref();
-    this.timer = setInterval(() => void this.flush(), 5e3);
+    this.timer = setInterval(() => {
+      if (this.queue.length || Date.now() - this.counted > 5 * 6e4) void this.flush();
+    }, 5e3);
     this.timer.unref();
   }
   /* A policy this version cannot read keeps the last good one. With none, Runtime.check applies the local fail setting. */
@@ -7580,6 +7587,7 @@ var Control = class _Control {
   async flush(ms = 5e3) {
     if (this.busy || !this.queue.length && !this.allowed) return;
     this.busy = true;
+    this.counted = Date.now();
     const events2 = this.queue.splice(0, 100), allowed = this.allowed, dropped = this.dropped;
     this.allowed = 0;
     this.dropped = 0;
@@ -8397,6 +8405,19 @@ function judge(p, id, g) {
   if (g.state === "unavailable") return s.min_grade || s.unknown === "block" ? no("servers.grade_unavailable", "The grade of " + id.name + " could not be checked.", p.fail === "closed") : { ok: true, rule: "servers.grade_unavailable", reason: "The grade of " + id.name + " could not be checked.", log: true };
   return s.unknown === "allow" ? { ok: true, rule: "none", reason: "", log: false } : no("servers.unknown", id.name + " has no Litmiq grade.", s.unknown === "block");
 }
+async function askPolicyApi(p, id, repo) {
+  const key = process.env.LITMIQ_API_KEY, hard = p.mode === "enforce", body = repo ? { server: repo } : id.pkg ? { package: id.pkg.kind + ":" + id.pkg.name } : null;
+  if (!body) return null;
+  try {
+    if (!key) throw new Error("LITMIQ_API_KEY is not set");
+    const r = await fetch(process.env.LITMIQ_POLICY_API ?? "https://app.litmiq.com/api/v1/policy/check", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", "User-Agent": "litmiq-guard" }, body: JSON.stringify(body), signal: AbortSignal.timeout(2e4), redirect: "error" }), d = await r.json().catch(() => null);
+    if (r.status !== 200 || !["allow", "warn", "block"].includes(d?.decision)) throw new Error("http " + r.status);
+    const why = (d.reasons ?? []).map((x) => typeof x === "string" ? x : x?.message).filter(Boolean).join(" ").slice(0, 300);
+    return { ok: d.decision !== "block" || !hard, rule: "servers.policy_api", reason: "Policy API: " + d.decision + ". " + why, log: d.decision !== "allow" };
+  } catch (e) {
+    return { ok: p.fail === "open" || !hard, rule: "servers.policy_api", reason: "The policy API gave no answer (" + String(e.message).slice(0, 80) + ").", log: true };
+  }
+}
 
 // src/log.ts
 import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync4, renameSync as renameSync3, statSync as statSync2 } from "node:fs";
@@ -8482,8 +8503,17 @@ var Runtime = class {
       if (!this.control.policy) note(this.control.blocked || "no workspace policy yet");
     }
   }
-  /* Linked to a workspace: its policy replaces the local one. Without one, the local policy applies. */
-  policy = () => this.control?.policy ?? this.local;
+  /* Linked to a workspace: its policy replaces the local one, except for the log file and the approval command. A workspace can never name a program to run here. Without one, the local policy applies. */
+  merged;
+  policy = () => {
+    const w = this.control?.policy;
+    if (!w) return this.local;
+    if (this.merged?.from !== w) {
+      const own = this.local.approval, method = own.method === "command" ? "command" : w.approval.method === "command" ? "elicit" : w.approval.method;
+      this.merged = { from: w, p: { ...w, log: this.local.log, approval: { ...w.approval, method, command: own.command } } };
+    }
+    return this.merged.p;
+  };
   sink = (d) => {
     for (const s of this.sinks) s(d);
   };
@@ -8491,7 +8521,10 @@ var Runtime = class {
     return this.policy().trifecta.scope === "machine" ? new FileTaint(this.dir, scope ?? process.env.LITMIQ_GUARD_SESSION ?? "default") : new MemoryTaint();
   }
   async check(id) {
-    const p = this.policy(), lost = !!this.control && !this.control.policy && !this.control.reached && p.fail === "closed", g = await this.grades.lookup(id, p.servers.cache_hours), v = lost ? { ok: p.mode !== "enforce", rule: "policy.unavailable", reason: "The workspace policy could not be loaded, and this Guard is set to fail closed.", log: true } : judge(p, id, g), repo = g.repo ?? id.repo;
+    const p = this.policy(), lost = !!this.control && !this.control.policy && !this.control.reached && p.fail === "closed", g = await this.grades.lookup(id, p.servers.cache_hours);
+    let v = lost ? { ok: p.mode !== "enforce", rule: "policy.unavailable", reason: "The workspace policy could not be loaded, and this Guard is set to fail closed.", log: true } : judge(p, id, g);
+    const repo = g.repo ?? id.repo;
+    if (v.ok && p.servers.policy_api) v = await askPolicyApi(p, id, repo) ?? v;
     const ctx = (extra = {}) => ({ policy: this.policy, server: id.name, ...repo ? { repo } : {}, ...g.grade ? { grade: g.grade } : {}, pins: this.pins, sink: this.sink, ...extra });
     if (v.log) new Session(ctx()).log({ action: v.ok ? "log" : "block", rule: v.rule, method: "startup", direction: "startup", severity: v.ok ? "low" : "high", reason: v.reason });
     if (v.log) note((v.ok ? "" : "BLOCKED: ") + v.reason);
@@ -9065,6 +9098,7 @@ servers:
   unknown: log              # servers without a grade, such as your own: block | log | allow
   allow: []                 # if set, only these: npm or PyPI package, owner/repo, host or name. * is a wildcard
   deny: []
+  policy_api: false         # also ask the Litmiq policy API (Business plan, key in LITMIQ_API_KEY)
 
 tools:
   allow: []                 # if set, only these. "tool" or "server:tool"

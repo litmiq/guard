@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Control } from "./control.ts";
 import { Session, Rates, type Ctx, type Pins } from "./engine.ts";
-import { Grades, judge, type Identity } from "./grades.ts";
+import { askPolicyApi, Grades, judge, type Identity, type ServerVerdict } from "./grades.ts";
 import { fileSink, type Decision, type Sink } from "./log.ts";
 import { loadPolicy, normalize, type Policy } from "./policy.ts";
 import { existsSync } from "node:fs";
@@ -34,12 +34,18 @@ export class Runtime {
     const l = this.local.log; this.sinks.unshift(fileSink(l.path ? l.path.replace(/^~(?=[\\/])/, homedir()) : join(this.dir, "decisions.jsonl"), l.max_mb, l.allowed));
   }
   async start() { if (this.control) { await this.control.start(); if (!this.control.policy) note(this.control.blocked || "no workspace policy yet"); } }
-  /* Linked to a workspace: its policy replaces the local one. Without one, the local policy applies. */
-  policy = (): Policy => this.control?.policy ?? this.local;
+  /* Linked to a workspace: its policy replaces the local one, except for the log file and the approval command. A workspace can never name a program to run here. Without one, the local policy applies. */
+  private merged?: { from: Policy; p: Policy };
+  policy = (): Policy => {
+    const w = this.control?.policy; if (!w) return this.local;
+    if (this.merged?.from !== w) { const own = this.local.approval, method = own.method === "command" ? "command" : w.approval.method === "command" ? "elicit" : w.approval.method; this.merged = { from: w, p: { ...w, log: this.local.log, approval: { ...w.approval, method, command: own.command } } }; }
+    return this.merged.p;
+  };
   sink = (d: Decision) => { for (const s of this.sinks) s(d); };
   taint(scope?: string): Taint { return this.policy().trifecta.scope === "machine" ? new FileTaint(this.dir, scope ?? process.env.LITMIQ_GUARD_SESSION ?? "default") : new MemoryTaint(); }
   async check(id: Identity): Promise<Server> {
-    const p = this.policy(), lost = !!this.control && !this.control.policy && !this.control.reached && p.fail === "closed", g = await this.grades.lookup(id, p.servers.cache_hours), v = lost ? { ok: p.mode !== "enforce", rule: "policy.unavailable", reason: "The workspace policy could not be loaded, and this Guard is set to fail closed.", log: true } : judge(p, id, g), repo = g.repo ?? id.repo;
+    const p = this.policy(), lost = !!this.control && !this.control.policy && !this.control.reached && p.fail === "closed", g = await this.grades.lookup(id, p.servers.cache_hours); let v: ServerVerdict = lost ? { ok: p.mode !== "enforce", rule: "policy.unavailable", reason: "The workspace policy could not be loaded, and this Guard is set to fail closed.", log: true } : judge(p, id, g); const repo = g.repo ?? id.repo;
+    if (v.ok && p.servers.policy_api) v = await askPolicyApi(p, id, repo) ?? v;
     const ctx = (extra: Partial<Ctx> = {}): Ctx => ({ policy: this.policy, server: id.name, ...(repo ? { repo } : {}), ...(g.grade ? { grade: g.grade } : {}), pins: this.pins, sink: this.sink, ...extra });
     if (v.log) new Session(ctx()).log({ action: v.ok ? "log" : "block", rule: v.rule, method: "startup", direction: "startup", severity: v.ok ? "low" : "high", reason: v.reason });
     if (v.log) note((v.ok ? "" : "BLOCKED: ") + v.reason);
