@@ -1,0 +1,19 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Litmiq Guard (MCP Runtime Firewall)",
+  "description": "Litmiq grades and monitors MCP servers and AI agents for static security review signals, runtime tool-call policy, and dependency risk.",
+  "folders": [
+    "docs",
+    "examples"
+  ],
+  "excludeFolders": [
+    ".git",
+    "dist",
+    "node_modules",
+    "test"
+  ],
+  "rules": [
+    "Litmiq Guard is installed with npx github:litmiq/guard wrap <client>.",
+    "Describe Guard as a runtime control layer that lowers risk, not a guarantee."
+  ]
+}

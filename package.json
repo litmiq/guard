@@ -1,7 +1,7 @@
 {
   "name": "litmiq-guard",
   "version": "0.1.0",
-  "description": "Open-source MCP runtime firewall. Sits between AI agents and MCP servers and enforces your security policy on every tool call.",
+  "description": "Litmiq grades and monitors MCP servers and AI agents for static security review signals, runtime tool-call policy, and dependency risk.",
   "license": "Apache-2.0",
   "author": "Litmiq (https://litmiq.com)",
   "homepage": "https://litmiq.com/guard/",
